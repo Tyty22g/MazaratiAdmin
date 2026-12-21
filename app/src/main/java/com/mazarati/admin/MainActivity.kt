@@ -54,6 +54,8 @@ class MainActivity : ComponentActivity() {
                     var shrineCity by remember { mutableStateOf("") }
                     var shrineDesc by remember { mutableStateOf("") }
                     var streamUrl by remember { mutableStateOf("") }
+                    var notifTitle by remember { mutableStateOf("") }
+                    var notifBody by remember { mutableStateOf("") }
 
                     Scaffold(
                         topBar = {
@@ -151,6 +153,42 @@ class MainActivity : ComponentActivity() {
                                     if (statusMsg.isNotBlank()) {
                                         Text(statusMsg, color = Color(0xFF0D3B2E), fontWeight = FontWeight.Bold)
                                     }
+
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                                    Text("إرسال إشعار فوري لجميع المستخدمين", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                    OutlinedTextField(
+                                        value = notifTitle,
+                                        onValueChange = { notifTitle = it },
+                                        label = { Text("عنوان الإشعار") },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = notifBody,
+                                        onValueChange = { notifBody = it },
+                                        label = { Text("نص الإشعار") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 2
+                                    )
+                                    Button(
+                                        onClick = {
+                                            if (token.isBlank() || notifTitle.isBlank()) {
+                                                statusMsg = "يرجى إدخال التوكن وعنوان الإشعار"
+                                                return@Button
+                                            }
+                                            scope.launch {
+                                                statusMsg = "جاري إرسال الإشعار..."
+                                                val ok = publishNotificationToGitHub(token, notifTitle, notifBody)
+                                                statusMsg = if (ok) "تم إرسال الإشعار بنجاح!" else "فشل الإرسال"
+                                                if (ok) { notifTitle = ""; notifBody = "" }
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.NotificationsActive, null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("إرسال الإشعار الآن")
+                                    }
                                 }
                                 1 -> {
                                     Text("انتشار التطبيق والدول", fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -184,6 +222,42 @@ class MainActivity : ComponentActivity() {
                                     }
                                     if (statusMsg.isNotBlank()) {
                                         Text(statusMsg, color = Color(0xFF0D3B2E), fontWeight = FontWeight.Bold)
+                                    }
+
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                                    Text("إرسال إشعار فوري لجميع المستخدمين", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                    OutlinedTextField(
+                                        value = notifTitle,
+                                        onValueChange = { notifTitle = it },
+                                        label = { Text("عنوان الإشعار") },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = notifBody,
+                                        onValueChange = { notifBody = it },
+                                        label = { Text("نص الإشعار") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 2
+                                    )
+                                    Button(
+                                        onClick = {
+                                            if (token.isBlank() || notifTitle.isBlank()) {
+                                                statusMsg = "يرجى إدخال التوكن وعنوان الإشعار"
+                                                return@Button
+                                            }
+                                            scope.launch {
+                                                statusMsg = "جاري إرسال الإشعار..."
+                                                val ok = publishNotificationToGitHub(token, notifTitle, notifBody)
+                                                statusMsg = if (ok) "تم إرسال الإشعار بنجاح!" else "فشل الإرسال"
+                                                if (ok) { notifTitle = ""; notifBody = "" }
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.NotificationsActive, null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("إرسال الإشعار الآن")
                                     }
                                 }
                             }
@@ -236,6 +310,58 @@ class MainActivity : ComponentActivity() {
             val encoded = Base64.encodeToString(rootJson.toString(2).toByteArray(), Base64.NO_WRAP)
             val body = JSONObject().apply {
                 put("message", "Admin update: $name")
+                put("content", encoded)
+                if (sha != null) put("sha", sha)
+            }
+
+            val putConn = URL(apiUrl).openConnection() as HttpURLConnection
+            putConn.requestMethod = "PUT"
+            putConn.doOutput = true
+            putConn.setRequestProperty("Authorization", "token $token")
+            putConn.setRequestProperty("Accept", "application/vnd.github.v3+json")
+            putConn.outputStream.write(body.toString().toByteArray())
+            putConn.responseCode in 200..201
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private suspend fun publishNotificationToGitHub(
+        token: String,
+        title: String,
+        notifBody: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val apiUrl = "https://api.github.com/repos/Tyty22g/MazaratiApp/contents/content.json"
+            var sha: String? = null
+            var rootJson = JSONObject().apply {
+                put("shrines", JSONArray())
+                put("liveStreams", JSONArray())
+                put("youtubeVideos", JSONArray())
+                put("notifications", JSONArray())
+            }
+
+            val getConn = URL(apiUrl).openConnection() as HttpURLConnection
+            getConn.setRequestProperty("Authorization", "token $token")
+            getConn.setRequestProperty("Accept", "application/vnd.github.v3+json")
+            if (getConn.responseCode == 200) {
+                val resp = JSONObject(getConn.inputStream.bufferedReader().readText())
+                sha = resp.getString("sha")
+                val decoded = String(Base64.decode(resp.getString("content").replace("\n", ""), Base64.DEFAULT))
+                rootJson = JSONObject(decoded)
+            }
+
+            val notifs = rootJson.optJSONArray("notifications") ?: JSONArray()
+            notifs.put(JSONObject().apply {
+                put("id", System.currentTimeMillis())
+                put("title", title)
+                put("body", notifBody)
+            })
+            rootJson.put("notifications", notifs)
+
+            val encoded = Base64.encodeToString(rootJson.toString(2).toByteArray(), Base64.NO_WRAP)
+            val body = JSONObject().apply {
+                put("message", "Admin notification: $title")
                 put("content", encoded)
                 if (sha != null) put("sha", sha)
             }
